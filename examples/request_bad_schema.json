@@ -1,0 +1,8 @@
+{
+  "agent": "payment-agent",
+  "action": "transfer",
+  "amount": "not-a-number",
+  "currency": "USDC",
+  "recipient": "0xAllow1111111111111111111111111111111111",
+  "payload": "malformed request"
+}

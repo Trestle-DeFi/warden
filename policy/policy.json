@@ -1,0 +1,7 @@
+{
+  "per_action_cap": 50.0,
+  "daily_cap": 200.0,
+  "lifetime_cap": 500.0,
+  "allowed_currencies": ["USDC", "USDT", "DAI"],
+  "allowlist": ["0xAllow1111111111111111111111111111111111", "0xAllow2222222222222222222222222222222222"]
+}

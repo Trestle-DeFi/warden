@@ -1,0 +1,6 @@
+# Runtime dependency for the model-backed (OpenMinion) path only.
+# The deterministic --offline path needs no third-party packages.
+openminion>=0.1,<0.2
+
+# Dev/test only:
+pytest>=7

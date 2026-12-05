@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warden"
+version = "0.1.0"
+description = "Deterministic security & policy checks with an OpenMinion verdict agent"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+agent = ["openminion>=0.1,<0.2"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+warden = "warden.run:main"
+warden-ui = "warden.ui:main"
+
+[tool.setuptools]
+packages = ["warden", "warden.checks"]
