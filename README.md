@@ -135,15 +135,30 @@ structured output.
 
 ```bash
 python3 -m pip install '.[agent]'   # installs openminion==0.1.25
-openminion setup --no-chat
+
+# Configure one tool-capable provider (pick one).
+openminion setup --no-chat --provider ollama       # local, no API key
+openminion setup --no-chat --provider openai       # needs OPENAI_API_KEY
+openminion setup --no-chat --provider cortensor-portal  # needs CORTENSOR_API_KEY
 openminion doctor --check-turn
 
 python3 -m warden.run \
   --request examples/request_over_cap.json \
-  --config "$HOME/.openminion/agents.json" \
-  --agent-id default \
+  --config .openminion/agents.json \
   --quirk-log /tmp/warden-quirk
 ```
+
+**Where the config lives.** `openminion setup --no-chat` writes
+`agents.json` under the OpenMinion data root, which resolves to
+`./.openminion/agents.json` when you run it inside a project directory and
+`~/.openminion/agents.json` otherwise. Run `openminion setup --no-chat` and
+read the "Configuration saved at ..." line it prints, then point `--config` at
+that exact path.
+
+**Which agent id to use.** Omit `--agent-id` to use the config's
+`default_agent`. If you do pass it, it must match a key under the config's
+`agents` object — a config created by `openminion setup` uses `openminion`,
+not `default`, and a wrong id fails with `UnknownProfileError`.
 
 A hosted provider, a local Ollama model, or another OpenMinion-compatible
 provider can be used. The agent path adds a `_run` inspection block and
@@ -177,8 +192,7 @@ Warden includes a standard-library-only local UI:
 python3 -m warden.ui
 python3 -m warden.ui --port 9000
 python3 -m warden.ui \
-  --config "$HOME/.openminion/agents.json" \
-  --agent-id default
+  --config .openminion/agents.json
 ```
 
 The UI supports deterministic and model-backed reviews. It applies Host,

@@ -160,6 +160,37 @@ the difference is large enough to matter in a timed demo.
 **Suggestion:** document cold-start expectations and provide an optional warm-up
 or health-check command.
 
+## 10. `setup` writes the config somewhere the docs do not predict, and the
+agent id is not `default`
+
+Running the non-interactive setup in a fresh directory printed:
+
+```text
+Configuration saved at <cwd>/.openminion/agents.json (provider: Ollama)
+```
+
+The getting-started guide says setup writes `~/.openminion/agents.json`. The
+path depends on where the command runs, so always read the "Configuration
+saved at ..." line instead of assuming a path.
+
+The generated config names its agent profile `openminion` and leaves
+`default_agent` unset, so an agent id of `default` fails with
+`UnknownProfileError`:
+
+```text
+$ python3 -m warden.run --request examples/request_over_cap.json \
+    --config .openminion/agents.json --agent-id default
+agent run failed: UnknownProfileError
+```
+
+Omitting `--agent-id` lets the SDK resolve the config's `default_agent` and
+falls back to the only configured profile, which is the portable choice for
+scripts.
+
+**Suggestion:** state the resolved config path and the profile id in the
+setup output, and make the documented default explicit. Tracked upstream as
+[#976](https://github.com/openminion/openminion/issues/976).
+
 ---
 
 ## Reproducing the evidence
@@ -177,10 +208,35 @@ python3 -m warden.run --request examples/request_over_cap.json \
   --config /tmp/warden-echo.json --agent-id echo --quirk-log /tmp/q-echo
 
 # Full model path: requires a configured tool-capable provider
+# (run "openminion setup --no-chat --provider <id>" and use the path it prints)
 python3 -m warden.run --request examples/request_over_cap.json \
-  --config "$HOME/.openminion/agents.json" --agent-id default \
+  --config .openminion/agents.json \
   --quirk-log /tmp/q-model
 ```
 
 Each command writes `/tmp/q-*.json` and `/tmp/q-*.md`. Provider exception
 messages and raw model output are not persisted.
+
+---
+
+## Related upstream reports (not first-filed by us)
+
+Several observations above are already tracked in the OpenMinion repository.
+We cite them so the findings are attributed correctly rather than presented as
+original discoveries:
+
+| Observation | Upstream report |
+| --- | --- |
+| `echo` provider completes "successfully" without calling tools | [#808](https://github.com/openminion/openminion/issues/808) |
+| `forced_tools` can end a turn with 0 tool calls | [#909](https://github.com/openminion/openminion/issues/909) |
+| `forced_tools` is silently not enforced on Ollama | [#724](https://github.com/openminion/openminion/issues/724) |
+| Mock brain needs an undocumented `tool <name> <json-args>` form | [#934](https://github.com/openminion/openminion/issues/934), docs PR [#994](https://github.com/openminion/openminion/pull/994) |
+| Structured-output failures do not state that tool side effects are not rolled back | [#933](https://github.com/openminion/openminion/issues/933) |
+| `setup --provider --no-chat` writes `./.openminion/agents.json` while the getting-started guide says `~/.openminion/agents.json` | [#976](https://github.com/openminion/openminion/issues/976) |
+
+What we add on top is the **caller-side integrity gate**: a pattern any
+OpenMinion consumer can copy — bind the tool to the review context, require
+successful tool proof, compare the returned evidence against an independently
+computed digest, and enforce the deterministic decision. The pattern is
+described in [README.md](README.md#how-it-works) and implemented in
+[`warden/agent.py`](warden/agent.py).

@@ -18,7 +18,6 @@ import argparse
 import html as html_lib
 import json
 import logging
-import re
 import secrets
 import uuid
 from decimal import Decimal, InvalidOperation
@@ -28,12 +27,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .checks import load_check_config, run_checks_with_config
+from .errors import safe_exception_type
 from .quirks import QuirkLog
 
 _MAX_BODY_BYTES = 1_000_000
 _CSRF_TOKEN = secrets.token_urlsafe(32)
 _LOGGER = logging.getLogger(__name__)
-_SAFE_EXCEPTION_TYPE = re.compile(r"[^A-Za-z0-9_.-]")
 _WILDCARD_HOSTNAMES = frozenset({"0.0.0.0", "::"})
 _LOCALHOST_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -65,16 +64,7 @@ def _list_fixtures() -> dict[str, str]:
 def _safe_exception_type(exc: BaseException) -> str:
     """Return a bounded root exception type safe for server-side logging."""
 
-    candidate = exc
-    seen: set[int] = set()
-    while id(candidate) not in seen:
-        seen.add(id(candidate))
-        cause = candidate.__cause__
-        if cause is None:
-            break
-        candidate = cause
-    sanitized = _SAFE_EXCEPTION_TYPE.sub("_", type(candidate).__name__)[:80]
-    return sanitized or "Exception"
+    return safe_exception_type(exc)
 
 
 def _log_model_failure(kind: str, exc: BaseException) -> None:

@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import time
 from contextvars import ContextVar
 from enum import StrEnum
@@ -33,6 +32,7 @@ from pydantic import BaseModel, Field, field_validator
 from openminion import Agent, AgentOutputValidationError, tool
 
 from .checks import load_check_config, run_checks_with_config
+from .errors import safe_exception_type
 from .provenance import build_provenance
 
 # Fields harvested from result.metadata for the run-inspection evidence.
@@ -356,16 +356,7 @@ def _build_agent(
 def _safe_exception_type(exc: BaseException) -> str:
     """Return a bounded exception type without provider-supplied messages."""
 
-    candidate = exc
-    seen: set[int] = set()
-    while id(candidate) not in seen:
-        seen.add(id(candidate))
-        cause = candidate.__cause__
-        if cause is None:
-            break
-        candidate = cause
-    sanitized = re.sub(r"[^A-Za-z0-9_.-]", "_", type(candidate).__name__)[:80]
-    return sanitized or "Exception"
+    return safe_exception_type(exc)
 
 
 def _close_agent(agent: Agent | None, quirklog: Any) -> None:

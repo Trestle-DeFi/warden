@@ -7,7 +7,11 @@ Offline (zero-secret, no network, no third-party packages)::
 Model-backed (needs a configured OpenMinion provider)::
 
     python -m warden.run --request examples/request_legit.json \
-        --config ~/.openminion/agents.json --agent-id default
+        --config .openminion/agents.json
+
+Omit --agent-id to use the config's default_agent. If you pass it, it must
+match a key under that config's "agents" object (a config written by
+"openminion setup" uses "openminion").
 
 Both paths emit the same verdict JSON shape, so reviewers can reproduce the
 deterministic result instantly and then verify the agent agrees. The model path
@@ -18,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 import uuid
 from decimal import Decimal, InvalidOperation
@@ -27,6 +30,7 @@ from typing import Any
 
 from .artifacts import write_artifacts
 from .checks import load_check_config, run_checks_with_config
+from .errors import safe_exception_type
 from .provenance import build_provenance
 from .quirks import QuirkLog
 
@@ -97,16 +101,7 @@ def _failure_verdict(
 def _safe_exception_type(exc: BaseException) -> str:
     """Return a bounded exception type without provider-supplied messages."""
 
-    candidate = exc
-    seen: set[int] = set()
-    while id(candidate) not in seen:
-        seen.add(id(candidate))
-        cause = candidate.__cause__
-        if cause is None:
-            break
-        candidate = cause
-    sanitized = re.sub(r"[^A-Za-z0-9_.-]", "_", type(candidate).__name__)[:80]
-    return sanitized or "Exception"
+    return safe_exception_type(exc)
 
 
 def _write_quirklog(quirklog: QuirkLog, base: str | None) -> None:

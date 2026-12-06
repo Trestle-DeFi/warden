@@ -566,6 +566,54 @@ def test_raw_model_validation_output_is_not_logged(monkeypatch):
     assert secret not in rendered
 
 
+def test_structured_output_failure_reports_the_sdk_error_type():
+    """A failed retry must name the SDK error, not the chained pydantic error."""
+
+    from openminion import AgentOutputValidationError
+
+    FakeAgent.decision = "ALLOW"
+    FakeAgent.reason = "model incorrectly allowed it"
+
+    class InvalidAgent(FakeAgent):
+        def run(self, message: str):
+            try:
+                agent_module.Verdict.model_validate_json("not json")
+            except Exception as inner:  # noqa: BLE001
+                raise AgentOutputValidationError("invalid", raw_text="not json") from inner
+            raise AssertionError("expected a validation failure")
+
+    InvalidAgent.instances = []
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(agent_module, "Agent", InvalidAgent)
+    log = FakeLog()
+    try:
+        with pytest.raises(agent_module.AgentReviewError) as excinfo:
+            agent_module.review(
+                str(_REQUEST),
+                policy_path=str(_POLICY),
+                rules_path=str(_RULES),
+                config_path=None,
+                agent_id=None,
+                session_id="test-session",
+                quirklog=log,
+            )
+    finally:
+        monkeypatch.undo()
+
+    assert agent_module._safe_exception_type(excinfo.value) == "AgentOutputValidationError"
+
+
+def test_provider_error_still_reports_the_root_cause_type():
+    class ProviderError(Exception):
+        pass
+
+    root = ProviderError("boom")
+    wrapper = RuntimeError("wrapped")
+    wrapper.__cause__ = root
+
+    assert agent_module._safe_exception_type(wrapper) == "ProviderError"
+
+
 def test_baseline_digest_is_stable():
     baseline = {
         "decision": "DENY",
