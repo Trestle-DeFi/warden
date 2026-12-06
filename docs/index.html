@@ -67,11 +67,16 @@
   <section class="panel">
     <h2>Verdict</h2>
     <div id="verdict" class="muted">Run the guard to see a verdict.</div>
+    <div class="note" style="margin-top:10px">
+      <strong>Preflight only:</strong> the calling system must enforce this
+      verdict before it executes the proposed action. The browser demo runs the
+      deterministic checks only; the OpenMinion path runs in the local Python app.
+    </div>
     <div id="modelnote" class="note" style="display:none;margin-top:10px">
       The model-backed path needs the local Python runner (GitHub Pages is static):
       <pre>python3 -m warden.ui --config "$HOME/.openminion/agents.json" --agent-id default</pre>
     </div>
-    <h2 style="margin-top:14px">Quirk log</h2>
+    <h2 style="margin-top:14px">Browser activity — no SDK call</h2>
     <pre id="quirks" class="muted">—</pre>
   </section>
 </main>
@@ -92,13 +97,28 @@
     if (first) $("req").value = JSON.stringify(Warden.FIXTURES[first], null, 2);
   }
 
-  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return {38:'&amp;',60:'&lt;',62:'&gt;',34:'&quot;',39:'&#39;'}[c.charCodeAt(0)];
+    });
+  }
+
+  function decisionClass(value) {
+    var normalized = String(value || '').toUpperCase();
+    return ['ALLOW','DENY','ESCALATE'].indexOf(normalized) !== -1 ? normalized : 'ESCALATE';
+  }
+
+  function severityClass(value) {
+    var normalized = String(value || '').toUpperCase();
+    return ['ERROR','WARN'].indexOf(normalized) !== -1 ? normalized : 'INFO';
+  }
 
   function renderVerdict(v) {
     if (!v) { $("verdict").innerHTML = '<span class="muted">—</span>'; return; }
-    var cls = (v.decision || "").toUpperCase();
+    var cls = decisionClass(v.decision);
     var rows = (v.evidence || []).map(function (e) {
-      return "<tr><td>" + esc(e.check) + "</td><td class='sev-" + esc(e.severity) + "'>" + esc(e.severity) +
+      var sev = severityClass(e.severity);
+      return "<tr><td>" + esc(e.check) + "</td><td class='sev-" + sev + "'>" + esc(e.severity) +
         "</td><td>" + esc(e.message) + "</td><td class='muted'>" + esc(e.detail || "") + "</td></tr>";
     }).join("");
     $("verdict").innerHTML =
@@ -107,7 +127,8 @@
       "<p>" + esc(v.reason || "") + "</p>" +
       (rows ? "<table><thead><tr><th>check</th><th>severity</th><th>message</th><th>detail</th></tr></thead><tbody>" + rows + "</tbody></table>"
             : "<p class='muted'>No findings.</p>") +
-      "<p class='muted'>baseline: " + (v.baseline === false ? "false (model)" : "true (deterministic)") + "</p>";
+      "<p class='muted'>baseline: " + (v.baseline === false ? "false (model)" : "true (deterministic)") + "</p>" +
+      "<p class='muted'>Callers must enforce this verdict before executing the action.</p>";
   }
 
   $("run").onclick = function () {

@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: python -m pip install -e '.[dev,agent]'
+      - name: Test
+        run: python -m pytest -q
+      - name: Offline demo
+        run: bash demo/demo.sh
+      - name: Compile check
+        run: python -m compileall -q warden tests
+      - name: Dependency check
+        run: python -m pip check
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install build tools
+        run: python -m pip install 'build>=1.2'
+      - name: Build wheel and source distribution
+        run: python -m build
+      - name: Installed wheel smoke test
+        run: |
+          set -euo pipefail
+          smoke="$RUNNER_TEMP/warden-wheel-smoke"
+          rm -rf "$smoke"
+          mkdir -p "$smoke"
+          python -m venv "$smoke/venv"
+          "$smoke/venv/bin/python" -m pip install dist/*.whl
+          cat > "$smoke/request.json" <<'JSON'
+          {"agent":"ci","action":"transfer","amount":60,"currency":"USDC","recipient":"0xAllow1111111111111111111111111111111111","payload":"vendor payment"}
+          JSON
+          cd "$smoke"
+          "$smoke/venv/bin/warden" --request request.json --offline --out verdict.json >/dev/null
+          "$smoke/venv/bin/python" - <<'PY'
+          import json
+          from pathlib import Path
+          verdict = json.loads(Path("verdict.json").read_text())
+          assert verdict["decision"] == "DENY", verdict
+          assert any(item["message"] == "amount exceeds per-action cap" for item in verdict["evidence"]), verdict
+          PY
+          "$smoke/venv/bin/python" - <<'PY'
+          from importlib.resources import files
+          from warden.provenance import redact_request
+          assert files('warden.data').joinpath('policy.json').is_file()
+          assert files('warden.data.examples').joinpath('request_legit.json').is_file()
+          assert redact_request({'apiKey': 'secret'})['apiKey']['redacted'] is True
+          PY
+      - name: Installed source-distribution smoke test
+        run: |
+          set -euo pipefail
+          smoke="$RUNNER_TEMP/warden-sdist-smoke"
+          rm -rf "$smoke"
+          mkdir -p "$smoke"
+          python -m venv "$smoke/venv"
+          "$smoke/venv/bin/python" -m pip install dist/*.tar.gz
+          cat > "$smoke/request.json" <<'JSON'
+          {"agent":"ci","action":"transfer","amount":60,"currency":"USDC","recipient":"0xAllow1111111111111111111111111111111111","payload":"vendor payment"}
+          JSON
+          cd "$smoke"
+          "$smoke/venv/bin/warden" --request request.json --offline --out verdict.json >/dev/null
+          "$smoke/venv/bin/python" - <<'PY'
+          import json
+          from pathlib import Path
+          verdict = json.loads(Path("verdict.json").read_text())
+          assert verdict["decision"] == "DENY", verdict
+          assert any(item["message"] == "amount exceeds per-action cap" for item in verdict["evidence"]), verdict
+          PY
+          "$smoke/venv/bin/python" - <<'PY'
+          from importlib.resources import files
+          assert files('warden.data').joinpath('policy.json').is_file()
+          assert files('warden.data.examples').joinpath('request_legit.json').is_file()
+          PY

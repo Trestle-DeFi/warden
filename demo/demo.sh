@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Warden demo — deterministic path always runs; model path runs if configured.
 # Zero secrets required for the deterministic path.
-set -u
+set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 PY="${PYTHON:-python3}"

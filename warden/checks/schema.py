@@ -10,24 +10,95 @@ of findings; an empty list means the request is structurally valid.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
-# Fields every request must carry, with the Python type we expect.
+# Every request identifies the actor, action, and content being proposed.
 REQUIRED_FIELDS: dict[str, type | tuple[type, ...]] = {
     "agent": str,
     "action": str,
-    "amount": (int, float),
-    "currency": str,
-    "recipient": str,
     "payload": str,
 }
 
-# Booleans are ints in Python; reject them where a number is expected.
-_BOOL = bool
+# Payment actions require amount/currency/recipient. The action taxonomy is
+# explicit so near-miss names (for example "wire_transfer") cannot silently
+# bypass payment checks.
+PAYMENT_ACTIONS = frozenset(
+    {
+        "payment",
+        "purchase",
+        "payout",
+        "transfer",
+        "x402_payment",
+    }
+)
+
+# Generic actions are supported for endpoint calls, file operations and policy
+# changes. This is an exact, server-owned taxonomy: callers cannot relabel a
+# payment as an arbitrary generic action to bypass payment checks.
+GENERIC_ACTIONS = frozenset(
+    {
+        "endpoint_call",
+        "file_operation",
+        "policy_change",
+    }
+)
+
+PAYMENT_FIELDS: dict[str, type | tuple[type, ...]] = {
+    "amount": (int, float),
+    "currency": str,
+    "recipient": str,
+}
+
+# JSON numbers consumed by both Python and the browser demo must fit exactly in
+# IEEE-754's safe-integer range. Larger integers are rejected rather than
+# silently rounded on one side of the parity boundary.
+MAX_SAFE_INTEGER = 2**53 - 1
 
 
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, _BOOL)
+def normalize_action(action: Any) -> str:
+    """Return a stable, case-insensitive action name."""
+
+    return action.strip().lower() if isinstance(action, str) else ""
+
+
+def is_payment_request(request: Any) -> bool:
+    """Return whether a request should be evaluated as a payment."""
+
+    if not isinstance(request, dict):
+        return False
+    return normalize_action(request.get("action")) in PAYMENT_ACTIONS
+
+
+def is_generic_request(request: Any) -> bool:
+    """Return whether a request uses a supported non-payment action."""
+
+    if not isinstance(request, dict):
+        return False
+    return normalize_action(request.get("action")) in GENERIC_ACTIONS
+
+
+def is_safe_number(value: Any) -> bool:
+    """Return whether a number is finite and exactly representable in JSON/JS.
+
+    Python integers are arbitrary precision, while JavaScript parses JSON
+    numbers as IEEE-754 doubles. Rejecting unsafe integral values keeps the
+    deterministic Python and browser implementations in agreement.
+    """
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return False
+        if value.is_integer() and abs(value) > MAX_SAFE_INTEGER:
+            return False
+        return True
+    return abs(value) <= MAX_SAFE_INTEGER
+
+
+# Backward-compatible private alias for callers within the package.
+_is_safe_number = is_safe_number
 
 
 def validate_request(request: Any) -> list[dict[str, str]]:
@@ -45,7 +116,14 @@ def validate_request(request: Any) -> list[dict[str, str]]:
             }
         ]
 
-    for field, expected in REQUIRED_FIELDS.items():
+    fields = dict(REQUIRED_FIELDS)
+    action = normalize_action(request.get("action"))
+    payment_request = action in PAYMENT_ACTIONS
+    generic_request = action in GENERIC_ACTIONS
+    if payment_request:
+        fields.update(PAYMENT_FIELDS)
+
+    for field, expected in fields.items():
         if field not in request:
             findings.append(
                 {
@@ -58,12 +136,12 @@ def validate_request(request: Any) -> list[dict[str, str]]:
             continue
         value = request[field]
         if field == "amount":
-            if not _is_number(value):
+            if not _is_safe_number(value):
                 findings.append(
                     {
                         "check": "schema",
                         "severity": "ERROR",
-                        "message": "amount must be a number",
+                        "message": "amount must be a finite, safe JSON number",
                         "detail": f"got {type(value).__name__}",
                     }
                 )
@@ -73,7 +151,7 @@ def validate_request(request: Any) -> list[dict[str, str]]:
                         "check": "schema",
                         "severity": "ERROR",
                         "message": "amount must be positive",
-                        "detail": f"got {value}",
+                        "detail": "",
                     }
                 )
         elif not isinstance(value, expected):
@@ -86,13 +164,84 @@ def validate_request(request: Any) -> list[dict[str, str]]:
                 }
             )
 
+    action_value = request.get("action")
+    if isinstance(action_value, str):
+        if not action_value.strip():
+            findings.append(
+                {
+                    "check": "schema",
+                    "severity": "ERROR",
+                    "message": "action must not be empty",
+                    "detail": "",
+                }
+            )
+        elif not payment_request and not generic_request:
+            findings.append(
+                {
+                    "check": "schema",
+                    "severity": "ERROR",
+                    "message": "unsupported action type",
+                    "detail": (
+                        "expected a payment action or one of "
+                        + ", ".join(sorted(GENERIC_ACTIONS))
+                    ),
+                }
+            )
+    elif "action" in request:
+        # The type error above already records the invalid action type.
+        pass
+
+    if generic_request:
+        unexpected = sorted(set(PAYMENT_FIELDS).intersection(request))
+        if unexpected:
+            findings.append(
+                {
+                    "check": "schema",
+                    "severity": "ERROR",
+                    "message": "payment fields are not valid for a generic action",
+                    "detail": ", ".join(unexpected),
+                }
+            )
+
+    # Requests use a closed top-level schema. Unknown fields are rejected rather
+    # than ignored, so content cannot be hidden outside schema/policy review.
+    allowed_fields = set(fields)
+    unknown_fields = sorted(set(request) - allowed_fields)
+    if unknown_fields:
+        findings.append(
+            {
+                "check": "schema",
+                "severity": "ERROR",
+                "message": "unsupported request field(s)",
+                "detail": ", ".join(unknown_fields),
+            }
+        )
+
     # Non-fatal, but worth surfacing: an empty payload or recipient.
+    if isinstance(request.get("payload"), str) and not request["payload"].strip():
+        findings.append(
+            {
+                "check": "schema",
+                "severity": "ERROR",
+                "message": "payload is empty",
+                "detail": "",
+            }
+        )
     if isinstance(request.get("recipient"), str) and not request["recipient"].strip():
         findings.append(
             {
                 "check": "schema",
-                "severity": "WARN",
+                "severity": "ERROR",
                 "message": "recipient is empty",
+                "detail": "",
+            }
+        )
+    if isinstance(request.get("currency"), str) and not request["currency"].strip():
+        findings.append(
+            {
+                "check": "schema",
+                "severity": "ERROR",
+                "message": "currency is empty",
                 "detail": "",
             }
         )

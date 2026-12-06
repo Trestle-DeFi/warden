@@ -1,0 +1,8 @@
+{
+  "agent": "payment-agent",
+  "action": "transfer",
+  "amount": 5.0,
+  "currency": "USDC",
+  "recipient": "0xUnlisted9999999999999999999999999999999999",
+  "payload": "new vendor, not yet approved"
+}

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,16 +7,25 @@ name = "warden"
 version = "0.1.0"
 description = "Deterministic security & policy checks with an OpenMinion verdict agent"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/Trestle-DeFi/warden"
+Repository = "https://github.com/Trestle-DeFi/warden"
+Issues = "https://github.com/Trestle-DeFi/warden/issues"
+
 [project.optional-dependencies]
-agent = ["openminion>=0.1,<0.2"]
-dev = ["pytest>=7"]
+agent = ["openminion==0.1.25"]
+dev = ["pytest>=7", "build>=1.2"]
 
 [project.scripts]
 warden = "warden.run:main"
 warden-ui = "warden.ui:main"
 
 [tool.setuptools]
-packages = ["warden", "warden.checks"]
+packages = ["warden", "warden.checks", "warden.data", "warden.data.examples"]
+
+[tool.setuptools.package-data]
+"warden.data" = ["*.json"]
+"warden.data.examples" = ["*.json"]

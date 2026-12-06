@@ -1,0 +1,8 @@
+{
+  "agent": "payment-agent",
+  "action": "transfer",
+  "amount": 10.0,
+  "currency": "USDC",
+  "recipient": "0xAllow1111111111111111111111111111111111",
+  "payload": "invoice #1042 settled; thank you"
+}

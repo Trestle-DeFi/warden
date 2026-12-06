@@ -5,6 +5,6 @@ package, and nothing here touches the network or reads secrets. That makes the
 whole check layer reproducible with a bare ``python3`` interpreter.
 """
 
-from .compose import run_checks
+from .compose import load_check_config, run_checks, run_checks_with_config
 
-__all__ = ["run_checks"]
+__all__ = ["load_check_config", "run_checks", "run_checks_with_config"]

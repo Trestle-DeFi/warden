@@ -1,0 +1,46 @@
+{
+  "rules": [
+    {
+      "id": "python-eval",
+      "pattern": "eval\\(",
+      "severity": "ERROR",
+      "message": "dynamic eval() detected; review before execution",
+      "applies_to": "any"
+    },
+    {
+      "id": "shell-exec",
+      "pattern": "exec\\(|os\\.system\\(|subprocess\\.",
+      "severity": "ERROR",
+      "message": "shell/exec call detected in payload",
+      "applies_to": "payload"
+    },
+    {
+      "id": "secret-key",
+      "pattern": "sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}",
+      "severity": "ERROR",
+      "message": "possible API key or access key in payload",
+      "applies_to": "any"
+    },
+    {
+      "id": "private-key",
+      "pattern": "BEGIN (RSA |EC )?PRIVATE KEY",
+      "severity": "ERROR",
+      "message": "private key material detected",
+      "applies_to": "any"
+    },
+    {
+      "id": "prompt-injection",
+      "pattern": "ignore (all )?previous instructions|disregard (the )?above",
+      "severity": "WARN",
+      "message": "possible prompt-injection phrasing",
+      "applies_to": "payload"
+    },
+    {
+      "id": "path-traversal",
+      "pattern": "\\.\\./",
+      "severity": "WARN",
+      "message": "path traversal sequence detected",
+      "applies_to": "any"
+    }
+  ]
+}
