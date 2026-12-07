@@ -687,3 +687,48 @@ def test_html_escaping_helper_and_css_class_whitelists_are_preserved():
     assert "['ERROR','WARN'].indexOf(normalized)" in html
     assert "onclick=" not in html
     assert "addEventListener('click'" in html
+
+
+def _inline_scripts(html: str) -> list[str]:
+    return re.findall(r"<script>(.*?)</script>", html, re.S)
+
+
+def test_inline_script_is_syntactically_balanced():
+    """The served page must contain parseable JavaScript.
+
+    A single mismatched brace in the template breaks the whole script, so the
+    page loads but never initializes: no fixture buttons are rendered and the
+    "Run guard" button does nothing.  This guard catches that class of typo
+    without needing a JavaScript engine.
+    """
+
+    scripts = _inline_scripts(ui.HTML)
+    assert scripts, "the local UI page must ship an inline script"
+    for script in scripts:
+        # Strip strings, template literals and comments so only real code
+        # punctuation is counted.
+        code = re.sub(r"/\*.*?\*/", "", script, flags=re.S)
+        code = re.sub(r"//[^\n]*", "", code)
+        code = re.sub(r"'(\\.|[^'\\\n])*'", "''", code)
+        code = re.sub(r'"(\\.|[^"\\\n])*"', '""', code)
+        code = re.sub(r"`(\\.|[^`\\])*`", "``", code)
+        assert code.count("(") == code.count(")"), "unbalanced parentheses in inline script"
+        assert code.count("{") == code.count("}"), "unbalanced braces in inline script"
+        assert code.count("[") == code.count("]"), "unbalanced brackets in inline script"
+
+
+def test_static_browser_demo_script_is_syntactically_balanced():
+    """The dependency-free browser demo must contain parseable JavaScript."""
+
+    demo = _ROOT / "docs" / "index.html"
+    scripts = _inline_scripts(demo.read_text(encoding="utf-8"))
+    assert scripts, "the static demo page must ship an inline script"
+    for script in scripts:
+        code = re.sub(r"/\*.*?\*/", "", script, flags=re.S)
+        code = re.sub(r"//[^\n]*", "", code)
+        code = re.sub(r"'(\\.|[^'\\\n])*'", "''", code)
+        code = re.sub(r'"(\\.|[^"\\\n])*"', '""', code)
+        code = re.sub(r"`(\\.|[^`\\])*`", "``", code)
+        assert code.count("(") == code.count(")"), "unbalanced parentheses in demo script"
+        assert code.count("{") == code.count("}"), "unbalanced braces in demo script"
+        assert code.count("[") == code.count("]"), "unbalanced brackets in demo script"

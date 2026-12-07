@@ -666,7 +666,7 @@ $('run').addEventListener('click', async () => {
   } catch (e) {
     $('status').textContent = 'request failed: ' + e;
   }
-};
+});
 
 loadFixtures();
 </script>
