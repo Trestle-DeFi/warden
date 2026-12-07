@@ -445,6 +445,8 @@ def build_provenance(
     model_reason: str | None = None,
     attempt: int | None = None,
     tool_proof: dict[str, Any] | None = None,
+    model_id: str | None = None,
+    provider: str | None = None,
 ) -> dict[str, Any]:
     """Build a compact provenance record for an audit artifact."""
 
@@ -463,4 +465,10 @@ def build_provenance(
         "model_reason": model_reason,
         "attempt": attempt,
         "tool_proof": tool_proof or {},
+        # The provider model id is recorded separately from the run metadata:
+        # OpenMinion 0.1.25 writes a fixed "brain-orchestrator" placeholder
+        # into ``metadata["model"]``, which does not identify the model that
+        # actually served the turn.
+        "model_id": model_id,
+        "provider": provider,
     }

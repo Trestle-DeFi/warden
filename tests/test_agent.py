@@ -44,32 +44,39 @@ class FakeAgent:
         self.__class__.instances.append(self)
 
     def run(self, message: str):
-        if self.call_tool:
-            # The real OpenMinion runtime invokes the decorated function. Calling
-            # it here updates the same bound proof that the integrity gate reads.
-            self.kwargs["tools"][0]()
-        output = self.kwargs["output_type"](
+        tools = self.kwargs["tools"]
+        # The real OpenMinion runtime invokes the decorated functions.
+        # Calling them here updates the same bound proof and submission
+        # that the integrity gate reads.
+        evidence_output = tools[0]()
+        submission_output = tools[2](
             decision=self.decision,
             reason=self.reason,
-            risk_score=0,
-            evidence=[],
         )
         metadata = self.metadata
         if metadata is None:
             metadata = {
-                "tool_calls_count": "1",
+                "tool_calls_count": "2",
                 "tool_results": json.dumps(
                     [
                         {
                             "name": "run_all_checks",
                             "tool_name": "run_all_checks",
                             "ok": True,
-                            "content": self.kwargs["tools"][0](),
-                        }
+                            "content": "Tool executed successfully",
+                            "data": {"data": evidence_output},
+                        },
+                        {
+                            "name": "submit_verdict",
+                            "tool_name": "submit_verdict",
+                            "ok": True,
+                            "content": "Tool executed successfully",
+                            "data": {"data": submission_output},
+                        },
                     ]
                 ),
             }
-        return SimpleNamespace(output=output, metadata=metadata)
+        return SimpleNamespace(output=None, metadata=metadata)
 
     def close(self) -> None:
         self.closed = True
@@ -122,14 +129,8 @@ def test_missing_tool_call_is_rejected(monkeypatch):
 
     class NoToolAgent(FakeAgent):
         def run(self, message: str):
-            output = self.kwargs["output_type"](
-                decision="DENY",
-                reason="denied",
-                risk_score=40,
-                evidence=[],
-            )
             return SimpleNamespace(
-                output=output,
+                output=None,
                 metadata={"tool_calls_count": "0", "tool_results": "[]"},
             )
 
@@ -169,6 +170,61 @@ def test_successful_model_review_enforces_baseline_and_provenance(monkeypatch):
     assert len(verdict["_provenance"]["rules_sha256"]) == 64
 
 
+def test_model_id_is_resolved_from_the_openminion_config(tmp_path):
+    """The configured provider model must reach the audit trail.
+
+    OpenMinion 0.1.25 writes a fixed ``"brain-orchestrator"`` placeholder into
+    ``result.metadata["model"]``, so the config is the only place the real
+    model id can be recovered from.
+    """
+
+    config = tmp_path / "agents.json"
+    config.write_text(
+        json.dumps(
+            {
+                "default_agent": "openminion",
+                "agents": {
+                    "openminion": {
+                        "name": "openminion",
+                        "provider": "groq",
+                        "model_connections": {
+                            "groq": {
+                                "default": True,
+                                "provider": "groq",
+                                "models": ["openai/gpt-oss-20b"],
+                            }
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert (
+        agent_module._resolve_model_id(str(config), None)
+        == "openai/gpt-oss-20b"
+    )
+    assert (
+        agent_module._resolve_model_id(str(config), "openminion")
+        == "openai/gpt-oss-20b"
+    )
+
+
+def test_model_id_resolution_is_safe_when_the_config_is_unusable(tmp_path):
+    missing = tmp_path / "does-not-exist.json"
+    assert agent_module._resolve_model_id(str(missing), None) is None
+    assert agent_module._resolve_model_id(None, None) is None
+
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    assert agent_module._resolve_model_id(str(broken), None) is None
+
+    empty = tmp_path / "empty.json"
+    empty.write_text(json.dumps({"agents": {}}), encoding="utf-8")
+    assert agent_module._resolve_model_id(str(empty), None) is None
+
+
 @pytest.mark.parametrize(
     "output_field",
     ["content", "data.content", "data.output", "data.result"],
@@ -177,6 +233,10 @@ def test_openminion_tool_result_content_shapes_are_accepted(monkeypatch, output_
     class DataResultAgent(FakeAgent):
         def run(self, message: str):
             canonical = self.kwargs["tools"][0]()
+            submission = self.kwargs["tools"][2](
+                decision="DENY",
+                reason="denied",
+            )
             entry = {
                 "name": "run_all_checks",
                 "tool_name": "run_all_checks",
@@ -189,15 +249,21 @@ def test_openminion_tool_result_content_shapes_are_accepted(monkeypatch, output_
                 key = output_field.split(".", 1)[1]
                 entry["data"] = {key: canonical}
             return SimpleNamespace(
-                output=self.kwargs["output_type"](
-                    decision="DENY",
-                    reason="denied",
-                    risk_score=40,
-                    evidence=[],
-                ),
+                output=None,
                 metadata={
-                    "tool_calls_count": "1",
-                    "tool_results": json.dumps([entry]),
+                    "tool_calls_count": "2",
+                    "tool_results": json.dumps(
+                        [
+                            entry,
+                            {
+                                "name": "submit_verdict",
+                                "tool_name": "submit_verdict",
+                                "ok": True,
+                                "content": "Tool executed successfully",
+                                "data": {"data": submission},
+                            },
+                        ]
+                    ),
                 },
             )
 
@@ -223,14 +289,8 @@ def test_tool_result_for_another_tool_is_rejected(monkeypatch):
     class WrongToolAgent(FakeAgent):
         def run(self, message: str):
             self.kwargs["tools"][0]()
-            output = self.kwargs["output_type"](
-                decision="DENY",
-                reason="denied",
-                risk_score=40,
-                evidence=[],
-            )
             return SimpleNamespace(
-                output=output,
+                output=None,
                 metadata={
                     "tool_calls_count": "1",
                     "tool_results": json.dumps(
@@ -261,14 +321,8 @@ def test_failed_evidence_tool_is_rejected(monkeypatch):
     class FailedToolAgent(FakeAgent):
         def run(self, message: str):
             self.kwargs["tools"][0]()
-            output = self.kwargs["output_type"](
-                decision="DENY",
-                reason="denied",
-                risk_score=40,
-                evidence=[],
-            )
             return SimpleNamespace(
-                output=output,
+                output=None,
                 metadata={
                     "tool_calls_count": "1",
                     "tool_results": json.dumps(
@@ -306,14 +360,8 @@ def test_tampered_tool_output_is_rejected(monkeypatch):
     class TamperedToolAgent(FakeAgent):
         def run(self, message: str):
             self.kwargs["tools"][0]()
-            output = self.kwargs["output_type"](
-                decision="DENY",
-                reason="denied",
-                risk_score=40,
-                evidence=[],
-            )
             return SimpleNamespace(
-                output=output,
+                output=None,
                 metadata={
                     "tool_calls_count": "1",
                     "tool_results": json.dumps(
@@ -452,42 +500,44 @@ def test_context_isolated_between_concurrent_reviews(monkeypatch):
     import concurrent.futures
 
     observed: dict[str, dict[str, Any]] = {}
-    context_identities: dict[str, int] = {}
-    tool_context_ids: dict[str, int] = {}
+    tool_ids: dict[str, int] = {}
     start = __import__("threading").Barrier(2)
 
     class ConcurrentAgent(FakeAgent):
         def run(self, message: str):
             session_id = self.kwargs["session_id"]
             start.wait(timeout=5)
-            context = agent_module._current_context()
+            tool_fn = self.kwargs["tools"][0]
+            tool_output = tool_fn()
+            baseline = json.loads(tool_output)
             observed[session_id] = {
-                "baseline_digest": agent_module._baseline_digest(context["baseline"]),
-                "request_payload": context["request"]["payload"],
+                "baseline_digest": agent_module._baseline_digest(baseline),
+                "decision": baseline["decision"],
             }
-            context_identities[session_id] = id(context)
-            self.kwargs["tools"][0]()
-            tool_context_ids[session_id] = id(agent_module._current_context())
-            output = self.kwargs["output_type"](
-                decision="DENY",
-                reason="denied",
-                risk_score=40,
-                evidence=[],
+            tool_ids[session_id] = id(tool_fn)
+            submission = self.kwargs["tools"][2](
+                decision=baseline["decision"],
+                reason="agreed with the bound baseline",
             )
             return SimpleNamespace(
-                output=output,
+                output=None,
                 metadata={
-                    "tool_calls_count": "1",
+                    "tool_calls_count": "2",
                     "tool_results": json.dumps(
                         [
                             {
                                 "name": "run_all_checks",
                                 "tool_name": "run_all_checks",
                                 "ok": True,
-                                "content": agent_module._canonical_json(
-                                    agent_module._current_context()["baseline"]
-                                ),
-                            }
+                                "content": tool_output,
+                            },
+                            {
+                                "name": "submit_verdict",
+                                "tool_name": "submit_verdict",
+                                "ok": True,
+                                "content": "Tool executed successfully",
+                                "data": {"data": submission},
+                            },
                         ]
                     ),
                 },
@@ -496,14 +546,19 @@ def test_context_isolated_between_concurrent_reviews(monkeypatch):
     ConcurrentAgent.instances = []
     monkeypatch.setattr(agent_module, "Agent", ConcurrentAgent)
 
-    def review(label: str):
+    def review(label: str, amount: int):
         request = json.loads(_REQUEST.read_text(encoding="utf-8"))
         request["payload"] = label
+        request["amount"] = amount
+        policy, rules, config_findings = agent_module.load_check_config(
+            policy_path=str(_POLICY),
+            rules_path=str(_RULES),
+        )
         return agent_module.review_request(
             request,
-            policy=json.loads(_POLICY.read_text(encoding="utf-8")),
-            rules=None,
-            config_findings=[],
+            policy=policy,
+            rules=rules,
+            config_findings=config_findings,
             config_path=None,
             agent_id=None,
             session_id=label,
@@ -512,29 +567,85 @@ def test_context_isolated_between_concurrent_reviews(monkeypatch):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         futures = [
-            executor.submit(review, label)
-            for label in ("first", "second")
+            executor.submit(review, "first", 10),
+            executor.submit(review, "second", 60),
         ]
-        results = [future.result(timeout=10) for future in futures]
-        assert all(result["decision"] == "DENY" for result in results)
+        results = {label: future.result(timeout=10) for label, future in zip(("first", "second"), futures)}
 
-    # The two contexts are distinct, and each runtime result matches only its
-    # own bound baseline.  (The exact payload differs, so the canonical
-    # baselines cannot be accidentally interchangeable.)
-    assert set(observed) == {"first", "second"}
-    assert len(set(context_identities.values())) == 2
-    assert len(set(tool_context_ids.values())) == 2
-    assert {item["request_payload"] for item in observed.values()} == {"first", "second"}
-    assert agent_module._bound_context.get() is None
+    # Each review gets its own tool closure bound to its own baseline: one
+    # request is clean and one exceeds the cap, so the two canonical baselines
+    # cannot be accidentally interchangeable.
+    assert results["first"]["decision"] == "ALLOW"
+    assert results["second"]["decision"] == "DENY"
+    assert observed["first"]["decision"] == "ALLOW"
+    assert observed["second"]["decision"] == "DENY"
+    assert observed["first"]["baseline_digest"] != observed["second"]["baseline_digest"]
+    assert len(set(tool_ids.values())) == 2
 
 
-def test_context_is_reset_after_integrity_failure(monkeypatch):
+def test_evidence_tools_are_bound_without_any_ambient_context():
+    """The tools must work by closure, not by an inherited ContextVar.
+
+    OpenMinion runs tools in its own runtime context, where a ContextVar set
+    by the caller is invisible. The binding therefore has to travel with the
+    tool object.
+    """
+
+    baseline = {
+        "decision": "DENY",
+        "reason": "blocked",
+        "risk_score": 40,
+        "evidence": [],
+        "agent": "a",
+        "action": "transfer",
+        "baseline": True,
+    }
+    context = {
+        "request": {"payload": "p"},
+        "baseline": baseline,
+        "policy": {"cap": 50},
+        "proof": {},
+        "submission": None,
+    }
+    run_all_checks, describe_policy, submit_verdict = agent_module._build_evidence_tools(context)
+
+    # A verdict cannot be submitted before the bound evidence was produced.
+    early = json.loads(submit_verdict(decision="ALLOW", reason="looks fine"))
+    assert early["status"] == "rejected"
+    assert context["submission"] is None
+
+    payload = json.loads(run_all_checks())
+    assert payload["decision"] == "DENY"
+    assert context["proof"]["run_all_checks_ok"] is True
+    assert context["proof"]["baseline_sha256"] == agent_module._baseline_digest(baseline)
+    assert json.loads(describe_policy()) == {"cap": 50}
+
+    accepted = json.loads(submit_verdict(decision="DENY", reason="cap exceeded"))
+    assert accepted == {"decision": "DENY", "reason": "cap exceeded"}
+    assert context["submission"] == {"decision": "DENY", "reason": "cap exceeded"}
+
+    # Two reviews must not share a binding.
+    other = {
+        "request": {},
+        "baseline": dict(baseline, decision="ALLOW"),
+        "policy": {},
+        "proof": {},
+        "submission": None,
+    }
+    other_tool, _, other_submit = agent_module._build_evidence_tools(other)
+    assert json.loads(other_tool())["decision"] == "ALLOW"
+    assert context["proof"]["baseline_sha256"] != other["proof"]["baseline_sha256"]
+    other_submit(decision="ALLOW", reason="under cap")
+    assert other["submission"] == {"decision": "ALLOW", "reason": "under cap"}
+    assert context["submission"] == {"decision": "DENY", "reason": "cap exceeded"}
+
+
+def test_review_fails_closed_after_integrity_failure(monkeypatch):
     FakeAgent.decision = "ALLOW"
     FakeAgent.reason = "model incorrectly allowed it"
     FakeAgent.call_tool = True
     with pytest.raises(agent_module.AgentIntegrityError):
         _review(monkeypatch)
-    assert agent_module._bound_context.get() is None
 
 
 def test_raw_model_validation_output_is_not_logged(monkeypatch):

@@ -26,11 +26,11 @@ Warden uses two layers:
    authoritative verdict. The same request, policy, rules, and prior-spend state
    always produce the same result.
 2. **OpenMinion reasoning layer (optional).** A tool-calling agent receives
-   only bound deterministic evidence and returns a structured verdict. The model
-   may explain the result, but it cannot weaken it. Warden rejects a verdict
-   unless the agent successfully called the bound `run_all_checks` tool, the
-   returned evidence exactly matches the deterministic baseline, and the model
-   decision matches that baseline.
+   only bound deterministic evidence and returns a structured verdict through
+   the `submit_verdict` tool. The model may explain the result, but it cannot
+   weaken it. Warden rejects a verdict unless the agent successfully called the
+   bound `run_all_checks` tool, the returned evidence exactly matches the
+   deterministic baseline, and the model decision matches that baseline.
 
 Decision precedence is fixed:
 
@@ -239,6 +239,13 @@ Pages deployment can lag behind a commit.
   request and active configuration are bound to the review context.
 - **Tool evidence is verified.** Warden checks the runtime tool result against
   the exact canonical baseline digest, not just a tool-call count.
+- **The verdict travels through the SDK tool channel.** The model submits its
+  decision with `submit_verdict`, and the runtime metadata must show that
+  successful call. A verdict that never crossed the tool channel is rejected.
+- **The audit trail names the model.** OpenMinion 0.1.25 writes a fixed
+  `"brain-orchestrator"` placeholder into `metadata["model"]`, so Warden reads
+  the configured model id from the OpenMinion config and records it in
+  `_provenance.model_id`.
 - **Raw secrets do not go to the provider.** The provider prompt contains no
   raw request payload or recipient. Pattern evidence records only rule, field,
   and match length, not matched secret text.
@@ -277,10 +284,21 @@ request
   └─ OpenMinion agent
        forced tool: run_all_checks()
        optional tool: describe_policy()
-       structured verdict
+       verdict tool: submit_verdict(decision, reason)
        tool result + baseline digest verification
        deterministic enforcement
 ```
+
+The model returns its decision through the typed `submit_verdict` tool rather
+than through `Agent(output_type=...)`. OpenMinion 0.1.25 coerces `output_type`
+from the reply *text* after the turn, and the runtime prefixes the reply with
+the agent name and appends trailer blocks. A prose or wrapped reply then raises
+`AgentOutputValidationError` and the run metadata is discarded, leaving the
+caller unable to verify that the evidence tool ran. A typed tool call keeps the
+decision structured, keeps the metadata available for verification, and works
+across providers. `submit_verdict` also refuses to record a verdict before
+`run_all_checks` has produced the bound evidence, so the model cannot decide
+without reading the deterministic baseline.
 
 ---
 
@@ -291,16 +309,55 @@ actionable suggestions, are in [`QUIRKS.md`](QUIRKS.md).
 
 The project uses these OpenMinion building blocks:
 
-- tools (`run_all_checks`, `describe_policy`);
+- tools (`run_all_checks`, `describe_policy`, `submit_verdict`);
 - forced tool-calling (`forced_tools=["run_all_checks"]`);
-- Pydantic structured output (`output_type=Verdict`);
+- Pydantic-validated tool arguments for the structured verdict;
 - sessions (`session_id` per review);
 - run inspection (`result.metadata`);
 - schema validation and one retry.
 
-OpenMinion 0.1.25 exposes `metadata["tool_results"]` as a JSON string. Warden
-accepts the common `content` and `data` result shapes while still requiring an
-exact canonical baseline match.
+OpenMinion 0.1.25 exposes `metadata["tool_results"]` as a JSON string, and a
+successful tool result carries the function's return value under `data.data`.
+Warden accepts the common `content` and `data` result shapes while still
+requiring an exact canonical baseline match.
+
+### Verified model-backed runs
+
+A real model-backed run has been verified against a tool-capable Groq
+provider (`openai/gpt-oss-20b`), covering all three decision paths:
+
+| Request | Verdict | Tool evidence | Model decision |
+| --- | --- | --- | --- |
+| `examples/request_legit.json` | `ALLOW` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `ALLOW` |
+| `examples/request_over_cap.json` | `DENY` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `DENY` |
+| `examples/request_bad_schema.json` | `ESCALATE` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `ESCALATE` |
+
+Each run also recorded `_provenance.model_id = "openai/gpt-oss-20b"` and
+`_provenance.provider = "groq"`.
+
+The provider key is never stored in the repository. To reproduce, configure a
+provider with `openminion setup --no-chat --provider groq` and run:
+
+```bash
+python3 -m warden.run --request examples/request_over_cap.json \
+  --config .openminion/agents.json
+```
+
+Omit `--agent-id` so the SDK resolves the config's `default_agent`; a config
+written by `openminion setup` names its profile `openminion`, so
+`--agent-id default` fails with `UnknownProfileError`.
+
+### Known provider-side limits (observed, not Warden defects)
+
+- Some hosted models return prose for the verdict instead of a JSON object.
+  The typed-tool path removes that dependency, but the model still has to
+  follow the tool protocol.
+- Provider daily token quotas can be exhausted mid-verification; a quota
+  error surfaces as a provider error, not as a Warden verdict.
+- `NO_PROXY`/`no_proxy` values containing a bracketed IPv6 host (for example
+  `[::1]`) can make the SDK's HTTP client raise `InvalidURL`. If a provider
+  call fails with an invalid-port error, narrow `NO_PROXY` to
+  `localhost,127.0.0.1,::1`.
 
 ---
 

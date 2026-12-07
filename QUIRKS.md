@@ -14,9 +14,9 @@ configured tool-capable provider.
 
 | Building block | API used | Outcome |
 | --- | --- | --- |
-| Tools | `@tool(min_scope="READ_ONLY", idempotent=True)` on `run_all_checks` and `describe_policy` | Registered and exposed as read-only tools |
-| Forced tool-calling | `Agent(tools=[...], forced_tools=["run_all_checks"])` | Forced list accepted by the runtime |
-| Structured output | `Agent(output_type=Verdict)` | Validated on successful model responses; invalid responses raise `AgentOutputValidationError` |
+| Tools | `@tool(min_scope="READ_ONLY", idempotent=True)` on `run_all_checks`, `describe_policy`, and `submit_verdict` | Registered and exposed as read-only tools |
+| Forced tool-calling | `Agent(tools=[...], forced_tools=["run_all_checks"])` | Forced list accepted by the runtime; the evidence tool fired on every live run |
+| Structured output | typed tool arguments (`submit_verdict(decision, reason)`) validated by the SDK's generated Pydantic args model | Verdict arrives structured and provider-independent; see finding 11 on why `output_type` is not used |
 | Sessions | `Agent(session_id=...)` | `session_id` and `thread_id` appear in run metadata |
 | Run inspection | `result.metadata` | Run, provider, session, timing, and tool counters harvested into the quirk log |
 | Schema / retry | catch `AgentOutputValidationError` and retry once | Retry path implemented and covered by tests |
@@ -28,7 +28,8 @@ response is accepted only when all of the following are true:
 2. the bound tool recorded successful proof;
 3. the runtime tool result exactly matches the canonical deterministic baseline
    digest;
-4. the structured model decision matches the deterministic baseline decision.
+4. the runtime metadata shows a successful `submit_verdict` call;
+5. the structured model decision matches the deterministic baseline decision.
 
 The model can explain a decision. It cannot turn `DENY` or `ESCALATE` into
 `ALLOW`.
@@ -193,6 +194,131 @@ setup output, and make the documented default explicit. Tracked upstream as
 
 ---
 
+## 11. `output_type` is coerced from reply text, and a wrapped reply loses the run metadata
+
+`Agent(output_type=...)` is documented as structured output, but in
+OpenMinion 0.1.25 it is applied as a post-turn coercion of the reply *string*
+(`openminion/api/agent.py`, `_coerce_output`). Two consequences showed up on a
+real provider:
+
+**a. The reply is not the model's raw answer.** The runtime wraps the response
+with the agent name and appends trailer blocks
+(`services/brain/post_execution/postprocess_response.py`):
+
+```text
+openminion: Decision: DENY. Reason: Amount exceeds per-action cap. Risk score: 40.
+```
+
+The SDK's `_extract_json_object` fallback recovers a JSON object from prose,
+but it cannot recover a decision expressed only as prose. The result was
+`AgentOutputValidationError` on every attempt for some models, and a valid
+structured response for others — the same code path, two different outcomes,
+depending on the provider's formatting.
+
+**b. A validation failure discards the run metadata.** `_coerce_output` raises
+before `AgentRunResult` is built, so `result.metadata` never becomes
+available. For a caller that must *prove* the model used its tools, that is
+the worst possible ordering: the run that failed to parse is exactly the run
+whose tool evidence you can no longer inspect.
+
+Reproduced with two tool-capable Groq models (`openai/gpt-oss-120b` and
+`qwen/qwen3.8-27b`), both of which produced a prose reply for the verdict:
+
+```text
+AgentOutputValidationError: 1 validation error for Verdict
+  Invalid JSON: expected value at line 1 column 1
+  [input_value='openminion: Decision: DE...on cap. Risk score: 40.']
+```
+
+**Our workaround.** The model returns its verdict through a typed
+`submit_verdict(decision, reason)` tool instead. The SDK generates a
+Pydantic args model for the tool signature and validates the model's arguments
+against it, so the decision stays structured; the runtime metadata survives;
+and the caller can require that the verdict actually crossed the tool channel.
+`submit_verdict` also refuses to record a decision until `run_all_checks` has
+produced the bound evidence, which makes "the model decided without reading
+the evidence" impossible rather than merely unlikely.
+
+After the change, all three decision paths were verified live against Groq
+(`openai/gpt-oss-20b`) with `tool_proof.run_all_checks_ok=true` and
+`tool_calls_count=2`.
+
+**Suggestion:** expose the structured output schema as a generated tool (or
+return the coerced output alongside the metadata on validation failure), so a
+caller can both validate a structured response and inspect the run that
+produced it. Related upstream context: [#933](https://github.com/openminion/openminion/issues/933).
+
+---
+
+## 12. A successful tool result carries the return value under `data.data`
+
+The `tool_results` entries in `result.metadata` do not put a successful tool's
+return value in `content`; `content` is the generic string
+`"Tool executed successfully"`. The function's actual return value is one
+level deeper, under `data.data`:
+
+```json
+{
+  "call_id": "8re2nnq81",
+  "content": "Tool executed successfully",
+  "data": {"data": "{\"action\":\"transfer\",\"decision\":\"DENY\", ...}"},
+  "ok": true,
+  "source": "native",
+  "tool_name": "run_all_checks",
+  "verified": true
+}
+```
+
+Warden accepts `content`, `data.data`, `data.content`, `data.output`, and
+`data.result`, then requires one of them to match the exact canonical
+baseline digest. Accepting the shapes is safe; a generic status string can
+never satisfy the digest check, so a successful call to a *different* tool
+cannot stand in for the evidence.
+
+---
+
+## 13. `metadata["model"]` is a fixed placeholder, not the provider model id
+
+The run metadata always reports the same value for `model`:
+
+```json
+{
+  "provider": "groq",
+  "model": "brain-orchestrator"
+}
+```
+
+This is hardcoded in the SDK
+(`services/brain/post_execution/postprocess_metadata.py`, line 80:
+`"model": "brain-orchestrator"`). It does not change with the configured
+provider or model, so an audit artifact built from `result.metadata` cannot
+tell you which model actually served the turn.
+
+The `provider` field *is* real — it reports `groq` correctly — so only the
+model identifier is affected.
+
+**Our workaround.** Warden reads the configured model id from the OpenMinion
+config file and records it in the provenance as `model_id`, next to the
+runtime's `provider` field:
+
+```json
+{
+  "provider": "groq",
+  "model_id": "openai/gpt-oss-20b"
+}
+```
+
+The config is parsed directly instead of through `APIRuntime`, because
+building a runtime requires a provider credential while the configuration
+itself is perfectly readable without one. A missing, unreadable, or
+unparseable config degrades to `model_id: null`; it never fails the review.
+
+**Suggestion:** put the resolved provider model id into the run metadata
+alongside the provider name, so downstream audit tools do not have to
+re-derive it from the configuration.
+
+---
+
 ## Reproducing the evidence
 
 ```bash
@@ -237,6 +363,7 @@ original discoveries:
 What we add on top is the **caller-side integrity gate**: a pattern any
 OpenMinion consumer can copy — bind the tool to the review context, require
 successful tool proof, compare the returned evidence against an independently
-computed digest, and enforce the deterministic decision. The pattern is
+computed digest, return the decision through a typed tool so it stays
+verifiable, and enforce the deterministic decision. The pattern is
 described in [README.md](README.md#how-it-works) and implemented in
 [`warden/agent.py`](warden/agent.py).
