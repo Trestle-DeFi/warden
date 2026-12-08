@@ -28,6 +28,16 @@ against Groq (`openai/gpt-oss-20b`) with its tool proof, the local and
 deployed browser UIs, and the recap. It is also linked from the deployed demo
 at <https://trestle-defi.github.io/warden/>.
 
+Every frame of the video is a real capture, and all 33 captures are committed
+under [`docs/screenshots/`](docs/screenshots/) with
+[`docs/screenshots/index.md`](docs/screenshots/index.md) mapping each one to
+its script segment. The video itself is rebuilt from those captures with
+[`docs/build_demo_video.py`](docs/build_demo_video.py):
+
+```bash
+python3 docs/build_demo_video.py     # -> docs/warden-demo.mp4 + .srt
+```
+
 ## How it works
 
 Warden uses two layers:
