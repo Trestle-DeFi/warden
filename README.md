@@ -17,6 +17,17 @@ The caller must enforce Warden's verdict before executing the proposed action.
 Warden does not execute payments, endpoint calls, file operations, or policy
 changes itself.
 
+## Demo video
+
+**▶ [Warden demo — 4:09](https://trestle-defi.github.io/warden/warden-demo.mp4)**
+(subtitles: [`warden-demo.srt`](docs/warden-demo.srt))
+
+The 4:09 video shows the guard contract, the zero-secret deterministic runs
+(`DENY` / `ALLOW` / `ESCALATE`), the audit bundle, **the real model-backed run**
+against Groq (`openai/gpt-oss-20b`) with its tool proof, the local and
+deployed browser UIs, and the recap. It is also linked from the deployed demo
+at <https://trestle-defi.github.io/warden/>.
+
 ## How it works
 
 Warden uses two layers:
@@ -436,9 +447,12 @@ warden/
 
 - Source, deterministic demo, tests, CI configuration, packaging, and
   Building Blocks / What We Learned notes are present.
-- A successful **real** model-backed run still needs a configured tool-capable
-  provider; the `echo` provider is not sufficient.
-- The 1–5 minute demo video is **not yet complete**.
+- A successful **real** model-backed run is verified against a tool-capable
+  provider on all three decision paths — see
+  [Verified model-backed runs](#verified-model-backed-runs). The `echo`
+  provider is not sufficient.
+- The 1–5 minute demo video is **complete** — 4:09, published at
+  <https://trestle-defi.github.io/warden/warden-demo.mp4>.
 - The submission pull request against the Hackathon #5 repository is **not yet
   complete**.
 
