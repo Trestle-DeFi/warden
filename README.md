@@ -148,6 +148,15 @@ python3 -m warden.run \
   --quirk-log /tmp/warden-quirk
 ```
 
+**Provider credentials.** The SDK reads the provider key from the environment.
+Keep the key in a git-ignored `.env` next to the repo (copy `.env.example`) and
+source it before running:
+
+```bash
+cp .env.example .env      # then put your key in .env — never commit it
+source .env
+```
+
 **Where the config lives.** `openminion setup --no-chat` writes
 `agents.json` under the OpenMinion data root, which resolves to
 `./.openminion/agents.json` when you run it inside a project directory and
@@ -159,6 +168,18 @@ that exact path.
 `default_agent`. If you do pass it, it must match a key under the config's
 `agents` object — a config created by `openminion setup` uses `openminion`,
 not `default`, and a wrong id fails with `UnknownProfileError`.
+
+**Check the configured model before a live run.** The Groq preset written by
+`setup` may name a model your account cannot reach. `openminion doctor
+--check-turn` reports the real error (for example an HTTP 404 for the model
+id), and `GET https://api.groq.com/openai/v1/models` lists the models your key
+can use.
+
+**Give the turn enough time.** The default runtime budget allows 90 s per chat
+turn, which a reasoning model can exceed. When a turn is over budget the SDK
+surfaces a bare `CancelledError`; raise `runtime.chat_turn_timeout_seconds`
+and `runtime.brain_turn_timeout_seconds` in the config if that happens. See
+[`QUIRKS.md`](QUIRKS.md) findings 14 and 15.
 
 A hosted provider, a local Ollama model, or another OpenMinion-compatible
 provider can be used. The agent path adds a `_run` inspection block and
@@ -326,17 +347,20 @@ requiring an exact canonical baseline match.
 A real model-backed run has been verified against a tool-capable Groq
 provider (`openai/gpt-oss-20b`), covering all three decision paths:
 
-| Request | Verdict | Tool evidence | Model decision |
-| --- | --- | --- | --- |
-| `examples/request_legit.json` | `ALLOW` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `ALLOW` |
-| `examples/request_over_cap.json` | `DENY` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `DENY` |
-| `examples/request_bad_schema.json` | `ESCALATE` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `ESCALATE` |
+| Request | Verdict | Tool evidence | Model decision | Model reason |
+| --- | --- | --- | --- | --- |
+| `examples/request_legit.json` | `ALLOW` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `ALLOW` | "All deterministic checks passed" |
+| `examples/request_over_cap.json` | `DENY` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `DENY` | "The request exceeds the per-action cap of 50.0, violating policy." |
+| `examples/request_bad_schema.json` | `ESCALATE` | `tool_proof.run_all_checks_ok=true`, `tool_calls_count=2` | `ESCALATE` | "The request contains schema errors preventing evaluation." |
 
 Each run also recorded `_provenance.model_id = "openai/gpt-oss-20b"` and
-`_provenance.provider = "groq"`.
+`_provenance.provider = "groq"`, with
+`tool_evidence_verified=true`, `deterministic_enforced=true`, and
+`_run.tool_loop_termination_reason="model_final"`.
 
 The provider key is never stored in the repository. To reproduce, configure a
-provider with `openminion setup --no-chat --provider groq` and run:
+provider with `openminion setup --no-chat --provider groq`, source your
+git-ignored `.env`, and run:
 
 ```bash
 python3 -m warden.run --request examples/request_over_cap.json \
@@ -346,6 +370,12 @@ python3 -m warden.run --request examples/request_over_cap.json \
 Omit `--agent-id` so the SDK resolves the config's `default_agent`; a config
 written by `openminion setup` names its profile `openminion`, so
 `--agent-id default` fails with `UnknownProfileError`.
+
+A reasoning model can exceed the default 90 s chat-turn budget. If the run
+fails with a bare `CancelledError`, raise
+`runtime.chat_turn_timeout_seconds` and `runtime.brain_turn_timeout_seconds`
+in the OpenMinion config before retrying — see [`QUIRKS.md`](QUIRKS.md)
+findings 14 and 15.
 
 ### Known provider-side limits (observed, not Warden defects)
 

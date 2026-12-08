@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 *.egg-info/
 .venv/
+venv/
 .smoke-venv/
 .pytest_cache/
 build/
@@ -9,3 +10,7 @@ dist/
 quirk-*.json
 quirk-*.md
 *.out.json
+.env
+.env.*
+!.env.example
+.openminion/

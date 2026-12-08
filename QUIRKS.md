@@ -319,6 +319,108 @@ re-derive it from the configuration.
 
 ---
 
+## 14. The Groq setup preset ships a model id that 404s for most accounts
+
+`openminion setup --no-chat --provider groq` writes a Groq preset whose model id
+is `llama-3.3-70b-versatile`:
+
+```json
+"groq": {
+  "api_key": "",
+  "api_key_env": "GROQ_API_KEY",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "llama-3.3-70b-versatile",
+  "tool_call_strategy": "hybrid"
+}
+```
+
+On an account without access to that model, the first real turn fails with:
+
+```text
+PROVIDER_ERROR: ... groq request failed with HTTP 404: The model
+`llama-3.3-70b-versatile` does not exist or you do not have access to it.
+```
+
+Two things make this hard to diagnose:
+
+1. `setup` prints `Connection not tested; no provider request was made.`, so
+   the broken preset looks successful until a real turn runs.
+2. The 404 is then retried as a transient error (3 attempts), so the failure
+   takes ~3 requests before it surfaces.
+
+`openminion doctor --check-turn` is what actually surfaces the 404, with the
+provider request id in the message.
+
+**Our workaround.** The account's available models were listed directly
+(`GET https://api.groq.com/openai/v1/models`) and the preset was pointed at a
+model the account can reach:
+
+```json
+"groq": { "model": "openai/gpt-oss-20b" }
+```
+
+With that change the same preset produced a fully verified run
+(`tool_proof.run_all_checks_ok=true`, `tool_calls_count=2`).
+
+**Suggestion:** `setup` should validate the preset model against the provider
+before writing the config (or at least warn that the connection was not tested),
+and a 404 should not be treated as retryable. Related upstream context:
+[#1019](https://github.com/openminion/openminion/issues/1019).
+
+---
+
+## 15. A turn that exceeds `chat_turn_timeout_seconds` dies as a bare `CancelledError`
+
+The default runtime budget allows 90 s per chat turn:
+
+```json
+"runtime": {
+  "chat_turn_timeout_seconds": 90.0,
+  "brain_turn_timeout_seconds": 300
+}
+```
+
+A reasoning model (`openai/gpt-oss-20b`) needed ~78 s for the *successful*
+turn, and the failing path needed longer. When the turn is cancelled the
+caller only sees:
+
+```text
+agent run failed: CancelledError
+```
+
+with no indication that it was a timeout, no elapsed-time budget, and no
+pointer to `chat_turn_timeout_seconds`. A second warning is logged from a
+different layer:
+
+```text
+WARNING openminion.modules.brain.loop.tools.transcript:
+event=brain.tool_transcript.recovery_failed ... error_type=ProgrammingError
+```
+
+That second warning is a *symptom*: the late worker tries to recover the
+interrupted tool transcript against a closed SQLite connection.
+
+**Our workaround.** Raise the turn budget before the model path is used:
+
+```json
+"runtime": {
+  "chat_turn_timeout_seconds": 600.0,
+  "brain_turn_timeout_seconds": 900
+}
+```
+
+With the raised budget the same command completed normally
+(`run_state=completed`, `turn_duration_ms=77975`).
+
+**Suggestion:** raise a `TurnTimeoutError` (with the configured budget and the
+elapsed time) instead of a bare `CancelledError`, and include the timeout
+setting in the message so the fix is discoverable. Related upstream context:
+[#889](https://github.com/openminion/openminion/issues/889),
+[#945](https://github.com/openminion/openminion/issues/945),
+[#953](https://github.com/openminion/openminion/issues/953).
+
+---
+
 ## Reproducing the evidence
 
 ```bash
@@ -359,6 +461,9 @@ original discoveries:
 | Mock brain needs an undocumented `tool <name> <json-args>` form | [#934](https://github.com/openminion/openminion/issues/934), docs PR [#994](https://github.com/openminion/openminion/pull/994) |
 | Structured-output failures do not state that tool side effects are not rolled back | [#933](https://github.com/openminion/openminion/issues/933) |
 | `setup --provider --no-chat` writes `./.openminion/agents.json` while the getting-started guide says `~/.openminion/agents.json` | [#976](https://github.com/openminion/openminion/issues/976) |
+| Groq setup preset ships `llama-3.3-70b-versatile`, which 404s for most accounts and is then retried as transient | [#1019](https://github.com/openminion/openminion/issues/1019) |
+| A turn that exceeds `chat_turn_timeout_seconds` surfaces as a bare `CancelledError` with no budget context | [#945](https://github.com/openminion/openminion/issues/945), [#953](https://github.com/openminion/openminion/issues/953) |
+| After a turn timeout, the late worker runs tool transcript recovery on a closed SQLite connection (`recovery_failed`, `error_type=ProgrammingError`) | [#889](https://github.com/openminion/openminion/issues/889) |
 
 What we add on top is the **caller-side integrity gate**: a pattern any
 OpenMinion consumer can copy — bind the tool to the review context, require
