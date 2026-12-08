@@ -14,3 +14,7 @@ quirk-*.md
 .env.*
 !.env.example
 .openminion/
+# private voice assets used for the local narration clone
+my-voice.wav
+voice/
+warden-demo-narration.wav

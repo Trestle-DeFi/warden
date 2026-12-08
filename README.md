@@ -19,10 +19,10 @@ changes itself.
 
 ## Demo video
 
-**▶ [Warden demo — 4:09](https://trestle-defi.github.io/warden/warden-demo.mp4)**
+**▶ [Warden demo — 4:57](https://trestle-defi.github.io/warden/warden-demo.mp4)**
 (subtitles: [`warden-demo.srt`](docs/warden-demo.srt))
 
-The 4:09 video shows the guard contract, the zero-secret deterministic runs
+The 4:57 video shows the guard contract, the zero-secret deterministic runs
 (`DENY` / `ALLOW` / `ESCALATE`), the audit bundle, **the real model-backed run**
 against Groq (`openai/gpt-oss-20b`) with its tool proof, the local and
 deployed browser UIs, and the recap. It is also linked from the deployed demo
@@ -37,6 +37,22 @@ its script segment. The video itself is rebuilt from those captures with
 ```bash
 python3 docs/build_demo_video.py     # -> docs/warden-demo.mp4 + .srt
 ```
+
+The narration is a voice clone: [`docs/clone_voice.py`](docs/clone_voice.py)
+clones a voice sample with F5-TTS and writes one wav per narration line into
+`voice/`, and the build uses those files when they exist (it falls back to the
+offline `espeak-ng` synthesiser otherwise).
+
+```bash
+python3 docs/clone_voice.py --ref my-voice.wav --ref-text "…"
+python3 docs/build_demo_video.py
+```
+
+> **Model license note.** The F5-TTS code is MIT-licensed, but the pretrained
+> `SWivid/F5-TTS` weights are **CC BY-NC 4.0**. The cloned narration is used
+> here for a non-commercial hackathon demo; confirm the licensing terms before
+> any commercial distribution. The voice sample itself is private and is not
+> committed.
 
 ## How it works
 
@@ -461,7 +477,7 @@ warden/
   provider on all three decision paths — see
   [Verified model-backed runs](#verified-model-backed-runs). The `echo`
   provider is not sufficient.
-- The 1–5 minute demo video is **complete** — 4:09, published at
+- The 1–5 minute demo video is **complete** — 4:57, published at
   <https://trestle-defi.github.io/warden/warden-demo.mp4>.
 - The submission pull request against the Hackathon #5 repository is **not yet
   complete**.
