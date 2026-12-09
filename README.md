@@ -35,20 +35,31 @@ its script segment. The video itself is rebuilt from those captures with
 [`docs/build_demo_video.py`](docs/build_demo_video.py):
 
 ```bash
-python3 docs/build_demo_video.py     # -> docs/warden-demo.mp4 + .srt
+python3 docs/build_demo_video.py --target-duration 242.6
+                                   # -> docs/warden-demo.mp4 + docs/warden-demo.srt
 ```
+
+The `--target-duration` flag pins the runtime: the extra time left over by the
+faster narration is handed back to the on-screen holds, so the video stays
+4:02 regardless of the speaking rate.
 
 The narration is a voice clone: [`docs/clone_voice.py`](docs/clone_voice.py)
 clones a voice sample with F5-TTS and writes one wav per narration line into
 `voice/`, and the build uses those files when they exist (it falls back to the
 offline `espeak-ng` synthesiser otherwise). The clone is post-processed with a
 −3 semitone pitch shift and a −2 semitone formant shift, so the speaker's
-original accent is not identifiable, and the speaking rate is 1.5×.
+original accent is not identifiable, and the speaking rate is 1.6×.
 
 ```bash
 python3 docs/clone_voice.py --ref my-voice.wav --ref-text "…"
-python3 docs/build_demo_video.py
+python3 docs/build_demo_video.py --target-duration 242.6
 ```
+
+> **Subtitles.** The captions are burned into the picture at a small, readable
+> font in a dedicated band at the bottom of the frame. The MP4 carries **no**
+> embedded subtitle stream — a player would render that a second time in its
+> own much larger font on top of the burned-in captions. The subtitle text is
+> exported separately as [`docs/warden-demo.srt`](docs/warden-demo.srt).
 
 > **Model license note.** The F5-TTS code is MIT-licensed, but the pretrained
 > `SWivid/F5-TTS` weights are **CC BY-NC 4.0**. The cloned narration is used
