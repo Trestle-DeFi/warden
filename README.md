@@ -33,32 +33,13 @@ at <https://trestle-defi.github.io/warden/>.
 > delete it and fetch it again — the duration is the quickest way to tell the
 > builds apart.
 
-Every frame of the video is a real capture, and all 33 captures are committed
-under [`docs/screenshots/`](docs/screenshots/) with
-[`docs/screenshots/index.md`](docs/screenshots/index.md) mapping each one to
-its script segment. The video itself is rebuilt from those captures with
-[`docs/build_demo_video.py`](docs/build_demo_video.py):
+Every frame of the video is a real capture of the running app or the real
+CLI. The capture set and the video build tooling are deliberately kept out of
+this repository — only the finished video and its subtitle file are published.
 
-```bash
-python3 docs/build_demo_video.py --min-seg 4.0
-                                   # -> docs/warden-demo.mp4 + docs/warden-demo-captions.srt
-```
-
-The runtime follows the narration: `--min-seg` sets the minimum time a
-capture stays on screen, and `--target-duration` can pin the total instead.
-Lower `--min-seg` for a tighter cut, raise it for more reading time.
-
-The narration is a voice clone: [`docs/clone_voice.py`](docs/clone_voice.py)
-clones a voice sample with F5-TTS and writes one wav per narration line into
-`voice/`, and the build uses those files when they exist (it falls back to the
-offline `espeak-ng` synthesiser otherwise). The clone is post-processed with a
-−3 semitone pitch shift and a −2 semitone formant shift, so the speaker's
-original accent is not identifiable, and the speaking rate is 1.6×.
-
-```bash
-python3 docs/clone_voice.py --ref my-voice.wav --ref-text "…"
-python3 docs/build_demo_video.py --min-seg 4.0
-```
+The narration track is a cloned voice, pitch- and formant-shifted so that the
+speaker's original accent is not identifiable. The reference recording and the
+clone pipeline are private and are not part of this repository.
 
 > **Subtitles.** The captions are burned into the picture at a small, readable
 > font in a dedicated band at the bottom of the frame. The MP4 carries **no**
