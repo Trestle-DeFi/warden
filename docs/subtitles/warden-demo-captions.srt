@@ -1,0 +1,119 @@
+1
+00:00:00,000 --> 00:00:05,566
+An autonomous agent with a wallet key can spend anything.
+
+2
+00:00:05,566 --> 00:00:19,015
+Warden is a preflight verdict engine: it checks a proposed action before execution, deterministically first, with an optional model rationale.
+
+3
+00:00:19,615 --> 00:00:22,502
+The decision order is fixed.
+
+4
+00:00:22,502 --> 00:00:29,285
+A schema error escalates, because the request is not safely evaluable.
+
+5
+00:00:29,285 --> 00:00:31,710
+Any other error denies.
+
+6
+00:00:31,710 --> 00:00:33,848
+A warning escalates.
+
+7
+00:00:33,848 --> 00:00:36,736
+Only a clean request allows.
+
+8
+00:00:36,736 --> 00:00:43,053
+The caller must enforce this verdict before it executes anything.
+
+9
+00:00:43,653 --> 00:00:49,226
+This over-cap transfer is denied by deterministic policy.
+
+10
+00:00:49,226 --> 00:00:52,948
+No API key and no network are needed.
+
+11
+00:00:52,948 --> 00:01:00,928
+The same request and server-owned policy always produce the same facts and verdict.
+
+12
+00:01:01,528 --> 00:01:04,317
+A clean request is allowed.
+
+13
+00:01:05,528 --> 00:01:14,425
+The malformed request escalates rather than being denied, because it is not safely evaluable.
+
+14
+00:01:15,025 --> 00:01:19,574
+Every run can publish a redacted audit bundle.
+
+15
+00:01:19,574 --> 00:01:32,181
+Facts, verdict, and report are tied together by provenance and SHA-256 hashes in the manifest, so post-hoc tampering is detectable.
+
+16
+00:01:32,781 --> 00:01:36,223
+This is the real model-backed run.
+
+17
+00:01:36,223 --> 00:01:42,519
+The agent's `run_all_checks` tool takes no request or policy paths.
+
+18
+00:01:42,519 --> 00:01:45,594
+It returns the bound baseline.
+
+19
+00:01:45,594 --> 00:02:06,349
+The model then submits its verdict through a typed `submit_verdict` tool, and Warden rejects the run unless that tool succeeded, the exact baseline digest matches, and the model decision agrees with the deterministic baseline.
+
+20
+00:02:06,349 --> 00:02:09,319
+The model can explain a deny.
+
+21
+00:02:09,319 --> 00:02:11,565
+It cannot weaken one.
+
+22
+00:02:12,165 --> 00:02:24,681
+The same run on the clean fixture: the model decides ALLOW, the tool proof is identical, and the deterministic baseline still holds.
+
+23
+00:02:25,281 --> 00:02:30,758
+And on the malformed fixture the model decides ESCALATE.
+
+24
+00:02:30,758 --> 00:02:34,286
+Three paths, one enforced baseline.
+
+25
+00:02:34,886 --> 00:02:59,166
+Building blocks tested: the OpenMinion Python SDK, tools, forced tool calling, typed structured verdicts, sessions, run inspection, schema validation and retry, plus the deterministic policy engine, the audit artifacts, the browser UI, CI, and Python packaging.
+
+26
+00:02:59,766 --> 00:03:11,350
+The local Python UI runs the same checks offline or in model mode, with policy, rules and prior spend owned by the server.
+
+27
+00:03:11,950 --> 00:03:20,007
+The static browser demo is deployed on GitHub Pages from the same public repository.
+
+28
+00:03:20,607 --> 00:03:30,434
+Warden: deterministic checks, reasoned verdicts, and an auditable preflight boundary for agent actions.
+
+29
+00:03:30,434 --> 00:03:34,432
+The calling system enforces the verdict.
+
+30
+00:03:34,432 --> 00:03:44,081
+Build a useful agent. Show it working. Help us improve OpenMinion and Cortensor for the next builder.

@@ -19,14 +19,19 @@ changes itself.
 
 ## Demo video
 
-**▶ [Warden demo — 4:02](https://trestle-defi.github.io/warden/warden-demo.mp4)**
-(subtitles: [`warden-demo.srt`](docs/warden-demo.srt))
+**▶ [Warden demo — 3:44](https://trestle-defi.github.io/warden/warden-demo.mp4)**
+(subtitles: [`warden-demo-captions.srt`](docs/subtitles/warden-demo-captions.srt))
 
-The 4:02 video shows the guard contract, the zero-secret deterministic runs
+The 3:44 video shows the guard contract, the zero-secret deterministic runs
 (`DENY` / `ALLOW` / `ESCALATE`), the audit bundle, **the real model-backed run**
 against Groq (`openai/gpt-oss-20b`) with its tool proof, the local and
 deployed browser UIs, and the recap. It is also linked from the deployed demo
 at <https://trestle-defi.github.io/warden/>.
+
+> The published file was replaced when the narration was sped up to 1.6× and
+> the video tightened from 4:02 to 3:44. If you downloaded an earlier copy,
+> delete it and fetch it again — the duration is the quickest way to tell the
+> builds apart.
 
 Every frame of the video is a real capture, and all 33 captures are committed
 under [`docs/screenshots/`](docs/screenshots/) with
@@ -35,13 +40,13 @@ its script segment. The video itself is rebuilt from those captures with
 [`docs/build_demo_video.py`](docs/build_demo_video.py):
 
 ```bash
-python3 docs/build_demo_video.py --target-duration 242.6
-                                   # -> docs/warden-demo.mp4 + docs/warden-demo.srt
+python3 docs/build_demo_video.py --min-seg 4.0
+                                   # -> docs/warden-demo.mp4 + docs/warden-demo-captions.srt
 ```
 
-The `--target-duration` flag pins the runtime: the extra time left over by the
-faster narration is handed back to the on-screen holds, so the video stays
-4:02 regardless of the speaking rate.
+The runtime follows the narration: `--min-seg` sets the minimum time a
+capture stays on screen, and `--target-duration` can pin the total instead.
+Lower `--min-seg` for a tighter cut, raise it for more reading time.
 
 The narration is a voice clone: [`docs/clone_voice.py`](docs/clone_voice.py)
 clones a voice sample with F5-TTS and writes one wav per narration line into
@@ -52,14 +57,18 @@ original accent is not identifiable, and the speaking rate is 1.6×.
 
 ```bash
 python3 docs/clone_voice.py --ref my-voice.wav --ref-text "…"
-python3 docs/build_demo_video.py --target-duration 242.6
+python3 docs/build_demo_video.py --min-seg 4.0
 ```
 
 > **Subtitles.** The captions are burned into the picture at a small, readable
 > font in a dedicated band at the bottom of the frame. The MP4 carries **no**
-> embedded subtitle stream — a player would render that a second time in its
-> own much larger font on top of the burned-in captions. The subtitle text is
-> exported separately as [`docs/warden-demo.srt`](docs/warden-demo.srt).
+> embedded subtitle stream, and no subtitle file sits next to it in the
+> published folder — a player would render either of those a second time in
+> its own much larger font on top of the burned-in captions. (VLC and mpv
+> auto-load a sidecar `.srt` that shares the video's basename, which is why
+> the subtitle text lives in `docs/subtitles/` under a different name.) It is
+> exported separately as
+> [`docs/subtitles/warden-demo-captions.srt`](docs/subtitles/warden-demo-captions.srt).
 
 > **Model license note.** The F5-TTS code is MIT-licensed, but the pretrained
 > `SWivid/F5-TTS` weights are **CC BY-NC 4.0**. The cloned narration is used
@@ -490,7 +499,7 @@ warden/
   provider on all three decision paths — see
   [Verified model-backed runs](#verified-model-backed-runs). The `echo`
   provider is not sufficient.
-- The 1–5 minute demo video is **complete** — 4:02, published at
+- The 1–5 minute demo video is **complete** — 3:44, published at
   <https://trestle-defi.github.io/warden/warden-demo.mp4>.
 - The submission pull request against the Hackathon #5 repository is **not yet
   complete**.
