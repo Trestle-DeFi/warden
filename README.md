@@ -17,46 +17,6 @@ The caller must enforce Warden's verdict before executing the proposed action.
 Warden does not execute payments, endpoint calls, file operations, or policy
 changes itself.
 
-## Demo video
-
-**▶ [Warden demo — 3:44](https://trestle-defi.github.io/warden/warden-demo.mp4)**
-(subtitles: [`warden-demo-captions.srt`](docs/subtitles/warden-demo-captions.srt))
-
-The 3:44 video shows the guard contract, the zero-secret deterministic runs
-(`DENY` / `ALLOW` / `ESCALATE`), the audit bundle, **the real model-backed run**
-against Groq (`openai/gpt-oss-20b`) with its tool proof, the local and
-deployed browser UIs, and the recap. It is also linked from the deployed demo
-at <https://trestle-defi.github.io/warden/>.
-
-> The published file was replaced when the narration was sped up to 1.6× and
-> the video tightened from 4:02 to 3:44. If you downloaded an earlier copy,
-> delete it and fetch it again — the duration is the quickest way to tell the
-> builds apart.
-
-Every frame of the video is a real capture of the running app or the real
-CLI. The capture set and the video build tooling are deliberately kept out of
-this repository — only the finished video and its subtitle file are published.
-
-The narration track is a cloned voice, pitch- and formant-shifted so that the
-speaker's original accent is not identifiable. The reference recording and the
-clone pipeline are private and are not part of this repository.
-
-> **Subtitles.** The captions are burned into the picture at a small, readable
-> font in a dedicated band at the bottom of the frame. The MP4 carries **no**
-> embedded subtitle stream, and no subtitle file sits next to it in the
-> published folder — a player would render either of those a second time in
-> its own much larger font on top of the burned-in captions. (VLC and mpv
-> auto-load a sidecar `.srt` that shares the video's basename, which is why
-> the subtitle text lives in `docs/subtitles/` under a different name.) It is
-> exported separately as
-> [`docs/subtitles/warden-demo-captions.srt`](docs/subtitles/warden-demo-captions.srt).
-
-> **Model license note.** The F5-TTS code is MIT-licensed, but the pretrained
-> `SWivid/F5-TTS` weights are **CC BY-NC 4.0**. The cloned narration is used
-> here for a non-commercial hackathon demo; confirm the licensing terms before
-> any commercial distribution. The voice sample itself is private and is not
-> committed.
-
 ## How it works
 
 Warden uses two layers:
